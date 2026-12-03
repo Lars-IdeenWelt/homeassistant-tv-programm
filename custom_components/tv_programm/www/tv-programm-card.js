@@ -1,0 +1,482 @@
+/*
+ * TV-Programm-Karte für Home Assistant
+ * Wird von der Integration "tv_programm" automatisch geladen.
+ *
+ * type: custom:tv-programm-card
+ * title: TV-Programm          (optional)
+ * entities: [sensor.das_erste, ...]   (optional, sonst alle Sender der Integration)
+ * view: now | primetime | timeline   (Start-Ansicht, Standard: now)
+ * primetime: "20:15"          (optional)
+ * hours: 3                    (Zeitleiste: sichtbare Stunden)
+ * show_tabs: true
+ * show_description: true      (Kurzbeschreibung in der Jetzt-Ansicht)
+ */
+
+const CARD_VERSION = "1.0.0";
+
+const esc = (s) =>
+  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+const VIEWS = [
+  { id: "now", label: "Jetzt", icon: "mdi:play-circle-outline" },
+  { id: "primetime", label: "20:15", icon: "mdi:weather-night" },
+  { id: "timeline", label: "Zeitleiste", icon: "mdi:timeline-clock-outline" },
+];
+
+const STYLE = `
+:host { --tvp-accent: var(--primary-color, #03a9f4); --tvp-radius: 12px; }
+ha-card { overflow: hidden; }
+.header { display:flex; align-items:center; gap:12px; padding:16px 16px 8px; flex-wrap:wrap; }
+.header h1 { font-size: 1.25rem; font-weight: 500; margin:0; flex:1 1 auto; color: var(--primary-text-color); display:flex; align-items:center; gap:8px; }
+.header h1 .clock { font-size: .9rem; font-weight: 400; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+.tabs { display:flex; gap:4px; background: var(--secondary-background-color, rgba(127,127,127,.12)); padding:3px; border-radius: 999px; }
+.tab { all: unset; cursor:pointer; padding:6px 12px; border-radius:999px; font-size:.85rem; color: var(--secondary-text-color); display:flex; align-items:center; gap:6px; transition: background .2s, color .2s; }
+.tab ha-icon { --mdc-icon-size: 18px; }
+.tab:hover { color: var(--primary-text-color); }
+.tab.active { background: var(--card-background-color, #fff); color: var(--tvp-accent); box-shadow: 0 1px 3px rgba(0,0,0,.15); font-weight:500; }
+.tab:focus-visible { outline: 2px solid var(--tvp-accent); }
+.content { padding: 4px 8px 12px; }
+.empty { padding: 24px 16px; text-align:center; color: var(--secondary-text-color); }
+
+/* Logos */
+.logo { width:48px; height:48px; flex:0 0 48px; border-radius:10px; background: var(--secondary-background-color, rgba(127,127,127,.12)); display:flex; align-items:center; justify-content:center; overflow:hidden; }
+.logo img { max-width: 80%; max-height: 80%; object-fit: contain; }
+.logo .initials { font-weight:700; font-size:.8rem; color: var(--secondary-text-color); text-align:center; line-height:1.05; padding:2px; white-space:nowrap; }
+.logo.sm .initials { font-size:.7rem; }
+.logo.sm { width:36px; height:36px; flex-basis:36px; border-radius:8px; }
+
+/* Jetzt */
+.row { display:flex; gap:12px; padding:10px 8px; border-radius: var(--tvp-radius); cursor:pointer; align-items:flex-start; transition: background .15s; }
+.row:hover { background: var(--secondary-background-color, rgba(127,127,127,.08)); }
+.row + .row { border-top: 1px solid var(--divider-color, rgba(127,127,127,.2)); }
+.row:hover + .row { border-top-color: transparent; }
+.info { flex:1 1 auto; min-width:0; }
+.channel { font-size:.75rem; color: var(--secondary-text-color); text-transform: uppercase; letter-spacing: .04em; display:flex; justify-content:space-between; gap:8px; }
+.channel .remaining { text-transform:none; letter-spacing:0; font-variant-numeric: tabular-nums; }
+.title { font-size: 1rem; font-weight: 500; color: var(--primary-text-color); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:2px; }
+.subtitle { font-size:.85rem; color: var(--secondary-text-color); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.desc { font-size:.82rem; color: var(--secondary-text-color); margin-top:4px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.progress { height:4px; border-radius:2px; background: var(--divider-color, rgba(127,127,127,.25)); margin:6px 0 4px; overflow:hidden; }
+.progress > div { height:100%; background: var(--tvp-accent); border-radius:2px; }
+.times { display:flex; justify-content:space-between; font-size:.75rem; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+.next { font-size:.82rem; color: var(--secondary-text-color); margin-top:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.next b { color: var(--primary-text-color); font-weight:500; }
+.next .t { font-variant-numeric: tabular-nums; margin-right:4px; }
+.chip { display:inline-block; font-size:.7rem; padding:1px 7px; border-radius:999px; background: color-mix(in srgb, var(--tvp-accent) 15%, transparent); color: var(--tvp-accent); margin-left:6px; vertical-align: middle; font-weight:500; }
+.offair { color: var(--secondary-text-color); font-style: italic; }
+
+/* 20:15 */
+.grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap:10px; padding:4px 8px; }
+.tile { border-radius: var(--tvp-radius); overflow:hidden; background: var(--secondary-background-color, rgba(127,127,127,.08)); cursor:pointer; display:flex; flex-direction:column; transition: transform .15s, box-shadow .15s; }
+.tile:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0,0,0,.15); }
+.tile .img { aspect-ratio: 16/9; background: linear-gradient(135deg, color-mix(in srgb, var(--tvp-accent) 35%, transparent), color-mix(in srgb, var(--tvp-accent) 8%, transparent)); background-size: cover; background-position:center; position:relative; }
+.tile .img .ph { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:1.6rem; font-weight:700; color: var(--tvp-accent); opacity:.55; text-align:center; padding:0 12px; }
+.tile .img .badge { position:absolute; left:8px; top:8px; background: rgba(0,0,0,.6); color:#fff; font-size:.75rem; padding:2px 8px; border-radius:6px; backdrop-filter: blur(4px); }
+.tile .img .time { position:absolute; right:8px; bottom:8px; background: rgba(0,0,0,.6); color:#fff; font-size:.8rem; padding:2px 8px; border-radius:6px; font-variant-numeric: tabular-nums; }
+.tile .body { padding:10px 12px 12px; }
+.tile .title { white-space: normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+.ptinfo { padding: 0 16px 8px; font-size:.85rem; color: var(--secondary-text-color); }
+
+/* Zeitleiste */
+.tl-wrap { overflow-x:auto; overflow-y:hidden; margin: 0 8px; border-radius: var(--tvp-radius); border:1px solid var(--divider-color, rgba(127,127,127,.2)); scrollbar-width: thin; }
+.tl { position:relative; }
+.tl-row { display:flex; height:56px; border-bottom:1px solid var(--divider-color, rgba(127,127,127,.2)); }
+.tl-row:last-child { border-bottom:none; }
+.tl-head { height:28px; }
+.tl-label { position:sticky; left:0; z-index:3; width:72px; flex:0 0 72px; background: var(--card-background-color, #fff); display:flex; align-items:center; justify-content:center; border-right:1px solid var(--divider-color, rgba(127,127,127,.2)); }
+.tl-track { position:relative; flex:0 0 auto; }
+.tl-tick { position:absolute; top:0; bottom:0; font-size:.72rem; color: var(--secondary-text-color); padding:6px 0 0 6px; border-left:1px solid var(--divider-color, rgba(127,127,127,.2)); font-variant-numeric: tabular-nums; }
+.tl-block { position:absolute; top:4px; bottom:4px; border-radius:8px; padding:5px 8px; box-sizing:border-box; overflow:hidden; cursor:pointer;
+  background: var(--secondary-background-color, rgba(127,127,127,.1)); border:1px solid var(--divider-color, rgba(127,127,127,.2)); transition: background .15s; }
+.tl-block:hover { background: color-mix(in srgb, var(--tvp-accent) 18%, var(--card-background-color, #fff)); }
+.tl-block.live { background: color-mix(in srgb, var(--tvp-accent) 14%, var(--card-background-color, #fff)); border-color: color-mix(in srgb, var(--tvp-accent) 50%, transparent); }
+.tl-block .bt { font-size:.82rem; font-weight:500; color: var(--primary-text-color); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tl-block .bs { font-size:.72rem; color: var(--secondary-text-color); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-variant-numeric: tabular-nums; }
+.tl-now { position:absolute; top:0; bottom:0; width:2px; background: var(--error-color, #db4437); z-index:2; pointer-events:none; }
+.tl-now::before { content:""; position:absolute; top:0; left:-4px; width:10px; height:10px; border-radius:50%; background: var(--error-color, #db4437); }
+.tl-nav { display:flex; justify-content:flex-end; gap:4px; padding: 0 8px 8px; }
+.iconbtn { all:unset; cursor:pointer; border-radius:999px; padding:4px 10px; font-size:.8rem; color: var(--secondary-text-color); display:flex; align-items:center; gap:4px; }
+.iconbtn:hover { background: var(--secondary-background-color, rgba(127,127,127,.12)); color: var(--primary-text-color); }
+.iconbtn ha-icon { --mdc-icon-size: 18px; }
+
+/* Details */
+.overlay { position:fixed; inset:0; background: rgba(0,0,0,.45); z-index:100; display:flex; align-items:center; justify-content:center; padding:16px; box-sizing:border-box; animation: fade .15s; }
+.sheet { background: var(--card-background-color, #fff); width:100%; max-width:560px; max-height: 85vh; overflow:auto; border-radius: var(--tvp-radius); box-shadow: 0 10px 40px rgba(0,0,0,.35); animation: up .2s ease-out; }
+@media (max-width: 600px) { .overlay { align-items:flex-end; padding:0; } .sheet { border-radius: var(--tvp-radius) var(--tvp-radius) 0 0; } }
+.sheet .hero { aspect-ratio: 16/7; background-size:cover; background-position:center; }
+.sheet .inner { padding:16px; }
+.sheet h2 { margin: 4px 0 2px; font-size:1.2rem; font-weight:500; color: var(--primary-text-color); }
+.sheet .meta { font-size:.85rem; color: var(--secondary-text-color); display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+.sheet p { font-size:.9rem; line-height:1.45; color: var(--primary-text-color); margin: 12px 0 0; white-space: pre-line; }
+.sheet .close { float:right; }
+.sheet .later { margin-top:16px; border-top:1px solid var(--divider-color, rgba(127,127,127,.2)); padding-top:8px; }
+.sheet .later div { display:flex; gap:10px; padding:4px 0; font-size:.85rem; cursor:pointer; }
+.sheet .later div:hover b { color: var(--tvp-accent); }
+.sheet .later .t { color: var(--secondary-text-color); font-variant-numeric: tabular-nums; width:42px; flex:0 0 42px; }
+.sheet .later b { font-weight:400; color: var(--primary-text-color); }
+@keyframes fade { from { opacity:0 } }
+@keyframes up { from { transform: translateY(30px); opacity:.5 } }
+`;
+
+class TvProgrammCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._view = null;
+    this._detail = null; // {entity, idx}
+    this._tlOffset = 0; // Stunden
+    this._sig = "";
+    this.shadowRoot.addEventListener("click", (e) => this._onClick(e));
+  }
+
+  static getStubConfig() {
+    return { title: "TV-Programm", view: "now" };
+  }
+
+  setConfig(config) {
+    this._config = {
+      title: "TV-Programm",
+      view: "now",
+      hours: 3,
+      primetime: "20:15",
+      show_tabs: true,
+      show_description: true,
+      ...config,
+    };
+    if (!["now", "primetime", "timeline"].includes(this._config.view)) {
+      throw new Error("view muss now, primetime oder timeline sein");
+    }
+    this._view = this._view || this._config.view;
+    this._sig = "";
+    if (this._hass) this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    const channels = this._channels();
+    const minute = Math.floor(Date.now() / 60000);
+    const sig = minute + "|" + channels.map((c) => c.entity_id + c.last_updated).join(",");
+    if (sig !== this._sig) {
+      this._sig = sig;
+      this._render();
+    }
+  }
+
+  getCardSize() {
+    return Math.max(3, this._channels().length + 1);
+  }
+
+  getGridOptions() {
+    return { columns: 12, min_columns: 6, rows: "auto" };
+  }
+
+  /* ---------- Daten ---------- */
+
+  _channels() {
+    if (!this._hass) return [];
+    const states = this._hass.states;
+    let list;
+    if (Array.isArray(this._config.entities) && this._config.entities.length) {
+      list = this._config.entities
+        .map((e) => (typeof e === "string" ? e : e.entity))
+        .map((id) => states[id])
+        .filter(Boolean);
+    } else {
+      list = Object.values(states)
+        .filter((s) => s.entity_id.startsWith("sensor.") && s.attributes.tv_programm)
+        .sort((a, b) => (a.attributes.order ?? 0) - (b.attributes.order ?? 0));
+    }
+    return list;
+  }
+
+  _prog(stateObj) {
+    const items = stateObj.attributes.programme || [];
+    return items.map((p) => ({ ...p, _s: new Date(p.start), _e: new Date(p.end) }));
+  }
+
+  _lang() {
+    return this._hass?.locale?.language || this._hass?.language || "de";
+  }
+
+  _t(d) {
+    return d.toLocaleTimeString(this._lang(), { hour: "2-digit", minute: "2-digit" });
+  }
+
+  _day(d) {
+    const today = new Date();
+    const tomorrow = new Date(Date.now() + 86400000);
+    if (d.toDateString() === today.toDateString()) return "heute";
+    if (d.toDateString() === tomorrow.toDateString()) return "morgen";
+    return d.toLocaleDateString(this._lang(), { weekday: "short", day: "2-digit", month: "2-digit" });
+  }
+
+  _logo(s, small = false) {
+    const a = s.attributes;
+    const name = a.channel || a.friendly_name || s.entity_id;
+    const logo = a.logo || a.entity_picture;
+    const initials = esc(this._abbr(name));
+    return `<div class="logo ${small ? "sm" : ""}" title="${esc(name)}">${
+      logo
+        ? `<img src="${esc(logo)}" alt="${esc(name)}" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'initials',textContent:this.alt}))">`
+        : `<span class="initials">${initials}</span>`
+    }</div>`;
+  }
+
+  _abbr(name) {
+    const clean = String(name).replace(/\s*(HD|SD|\.de)$/i, "").trim();
+    if (clean.length <= 5) return clean;
+    const words = clean.split(/[\s\-_]+/).filter(Boolean);
+    if (words.length > 1) return words.slice(0, 3).map((w) => (/^\d/.test(w) ? w : w[0].toUpperCase())).join("");
+    return clean.slice(0, 4);
+  }
+
+  _primetimeTarget() {
+    const [h, m] = String(this._config.primetime).split(":").map(Number);
+    const now = new Date();
+    const t = new Date(now);
+    t.setHours(h || 20, m || 0, 0, 0);
+    // Nach Mitternacht vor 4 Uhr: noch "heute Abend" = gestern -> morgen anzeigen ist sinnvoller
+    if (now - t > 3 * 3600000) t.setDate(t.getDate() + 1);
+    return t;
+  }
+
+  /* ---------- Rendering ---------- */
+
+  _render() {
+    if (!this._config || !this._hass) return;
+    const channels = this._channels();
+    const now = new Date();
+    let body;
+    if (!channels.length) {
+      body = `<div class="empty">Keine Sender gefunden.<br>Richte die Integration <b>TV-Programm</b> ein und wähle Sender aus.</div>`;
+    } else if (this._view === "primetime") {
+      body = this._renderPrimetime(channels);
+    } else if (this._view === "timeline") {
+      body = this._renderTimeline(channels, now);
+    } else {
+      body = this._renderNow(channels, now);
+    }
+
+    const tabs = this._config.show_tabs
+      ? `<div class="tabs" role="tablist">${VIEWS.map(
+          (v) =>
+            `<button class="tab ${v.id === this._view ? "active" : ""}" role="tab" aria-selected="${v.id === this._view}" data-action="view" data-view="${v.id}"><ha-icon icon="${v.icon}"></ha-icon>${
+              v.id === "primetime" ? esc(this._config.primetime) : v.label
+            }</button>`
+        ).join("")}</div>`
+      : "";
+
+    const scroll = this.shadowRoot.querySelector(".tl-wrap")?.scrollLeft;
+    this.shadowRoot.innerHTML = `<style>${STYLE}</style>
+      <ha-card style="position:relative">
+        <div class="header">
+          ${this._config.title ? `<h1>${esc(this._config.title)} <span class="clock">${this._t(now)}</span></h1>` : `<h1></h1>`}
+          ${tabs}
+        </div>
+        <div class="content">${body}</div>
+        ${this._detail ? this._renderDetail(now) : ""}
+      </ha-card>`;
+    const wrap = this.shadowRoot.querySelector(".tl-wrap");
+    if (wrap && scroll != null) wrap.scrollLeft = scroll;
+  }
+
+  _renderNow(channels, now) {
+    return channels
+      .map((s) => {
+        const a = s.attributes;
+        const prog = this._prog(s);
+        const curIdx = prog.findIndex((p) => p._s <= now && now < p._e);
+        const cur = prog[curIdx];
+        const nxt = curIdx >= 0 ? prog[curIdx + 1] : prog.find((p) => p._s > now);
+        const name = esc(a.channel || a.friendly_name);
+        if (!cur) {
+          return `<div class="row" data-action="detail" data-entity="${s.entity_id}" data-idx="${nxt ? prog.indexOf(nxt) : -1}">
+            ${this._logo(s)}
+            <div class="info"><div class="channel"><span>${name}</span></div>
+              <div class="title offair">Kein Programm verfügbar</div>
+              ${nxt ? `<div class="next"><span class="t">${this._t(nxt._s)}</span><b>${esc(nxt.title)}</b></div>` : ""}
+            </div></div>`;
+        }
+        const pct = Math.max(0, Math.min(100, ((now - cur._s) / (cur._e - cur._s)) * 100));
+        const left = Math.max(0, Math.round((cur._e - now) / 60000));
+        return `<div class="row" data-action="detail" data-entity="${s.entity_id}" data-idx="${curIdx}">
+          ${this._logo(s)}
+          <div class="info">
+            <div class="channel"><span>${name}</span><span class="remaining">noch ${left} Min.</span></div>
+            <div class="title">${esc(cur.title)}${cur.episode ? `<span class="chip">${esc(cur.episode)}</span>` : ""}</div>
+            ${cur.subtitle ? `<div class="subtitle">${esc(cur.subtitle)}</div>` : ""}
+            <div class="progress"><div style="width:${pct.toFixed(1)}%"></div></div>
+            <div class="times"><span>${this._t(cur._s)}</span><span>${this._t(cur._e)}</span></div>
+            ${this._config.show_description && cur.description ? `<div class="desc">${esc(cur.description)}</div>` : ""}
+            ${nxt ? `<div class="next">Danach <span class="t">${this._t(nxt._s)}</span><b>${esc(nxt.title)}</b></div>` : ""}
+          </div>
+        </div>`;
+      })
+      .join("");
+  }
+
+  _renderPrimetime(channels) {
+    const target = this._primetimeTarget();
+    const tiles = channels
+      .map((s) => {
+        const prog = this._prog(s);
+        // Bevorzugt die Sendung, die rund um die Primetime beginnt, sonst die dann laufende
+        let idx = -1;
+        let best = Infinity;
+        prog.forEach((p, i) => {
+          const diff = (p._s - target) / 60000;
+          if (diff >= -10 && diff <= 20 && Math.abs(diff) < best) {
+            best = Math.abs(diff);
+            idx = i;
+          }
+        });
+        if (idx < 0) idx = prog.findIndex((p) => p._s <= target && target < p._e);
+        if (idx < 0) return "";
+        const p = prog[idx];
+        const a = s.attributes;
+        const img = p.image ? `style="background-image:url('${esc(p.image)}')"` : "";
+        return `<div class="tile" data-action="detail" data-entity="${s.entity_id}" data-idx="${idx}">
+          <div class="img" ${img}>${p.image ? "" : `<span class="ph">${esc(a.channel || a.friendly_name)}</span>`}
+            ${p.image ? `<span class="badge">${esc(a.channel || a.friendly_name)}</span>` : ""}
+            <span class="time">${this._t(p._s)} – ${this._t(p._e)}</span>
+          </div>
+          <div class="body">
+            <div class="title">${esc(p.title)}</div>
+            ${p.category || p.episode ? `<div class="subtitle">${esc([p.category, p.episode].filter(Boolean).join(" · "))}</div>` : ""}
+            ${p.description ? `<div class="desc">${esc(p.description)}</div>` : ""}
+          </div>
+        </div>`;
+      })
+      .join("");
+    return `<div class="ptinfo">${esc(this._day(target))} um ${this._t(target)} Uhr</div>${
+      tiles.trim() ? `<div class="grid">${tiles}</div>` : `<div class="empty">Für diesen Zeitpunkt sind noch keine Daten vorhanden.</div>`
+    }`;
+  }
+
+  _renderTimeline(channels, now) {
+    const hours = Math.max(1, Number(this._config.hours) || 3);
+    const pxPerMin = 4; // 240px pro Stunde
+    const start = new Date(now);
+    start.setMinutes(now.getMinutes() < 30 ? 0 : 30, 0, 0);
+    start.setTime(start.getTime() + this._tlOffset * 3600000);
+    const end = new Date(start.getTime() + hours * 3600000);
+    const width = hours * 60 * pxPerMin;
+    const x = (d) => ((d - start) / 60000) * pxPerMin;
+
+    let ticks = "";
+    for (let t = new Date(start); t < end; t = new Date(t.getTime() + 30 * 60000)) {
+      ticks += `<div class="tl-tick" style="left:${x(t)}px">${this._t(t)}</div>`;
+    }
+
+    const rows = channels
+      .map((s) => {
+        const prog = this._prog(s);
+        const blocks = prog
+          .map((p, idx) => ({ p, idx }))
+          .filter(({ p }) => p._e > start && p._s < end)
+          .map(({ p, idx }) => {
+            const l = Math.max(0, x(p._s));
+            const r = Math.min(width, x(p._e));
+            const live = p._s <= now && now < p._e;
+            return `<div class="tl-block ${live ? "live" : ""}" style="left:${l + 1}px;width:${Math.max(4, r - l - 2)}px"
+              data-action="detail" data-entity="${s.entity_id}" data-idx="${idx}" title="${esc(p.title)}">
+              <div class="bt">${esc(p.title)}</div>
+              <div class="bs">${this._t(p._s)} – ${this._t(p._e)}</div>
+            </div>`;
+          })
+          .join("");
+        return `<div class="tl-row"><div class="tl-label">${this._logo(s, true)}</div><div class="tl-track" style="width:${width}px">${blocks}</div></div>`;
+      })
+      .join("");
+
+    const nowLine = now >= start && now < end ? `<div class="tl-now" style="left:${72 + x(now)}px"></div>` : "";
+    return `<div class="tl-nav">
+        <button class="iconbtn" data-action="tl" data-dir="-1"><ha-icon icon="mdi:chevron-left"></ha-icon>früher</button>
+        <button class="iconbtn" data-action="tl" data-dir="0"><ha-icon icon="mdi:clock-outline"></ha-icon>jetzt</button>
+        <button class="iconbtn" data-action="tl" data-dir="1">später<ha-icon icon="mdi:chevron-right"></ha-icon></button>
+      </div>
+      <div class="tl-wrap"><div class="tl" style="width:${width + 72}px">
+        <div class="tl-row tl-head"><div class="tl-label" style="font-size:.72rem;color:var(--secondary-text-color)">${esc(this._day(start))}</div><div class="tl-track" style="width:${width}px">${ticks}</div></div>
+        ${rows}
+        ${nowLine}
+      </div></div>`;
+  }
+
+  _renderDetail(now) {
+    const s = this._hass.states[this._detail.entity];
+    if (!s) return "";
+    const prog = this._prog(s);
+    const p = prog[this._detail.idx];
+    if (!p) return "";
+    const a = s.attributes;
+    const live = p._s <= now && now < p._e;
+    const dur = Math.round((p._e - p._s) / 60000);
+    const later = prog.slice(this._detail.idx + 1, this._detail.idx + 7);
+    return `<div class="overlay" data-action="close">
+      <div class="sheet" data-action="noop">
+        ${p.image ? `<div class="hero" style="background-image:url('${esc(p.image)}')"></div>` : ""}
+        <div class="inner">
+          <button class="iconbtn close" data-action="close" aria-label="Schließen"><ha-icon icon="mdi:close"></ha-icon></button>
+          <div class="meta">${this._logo(s, true)}<span>${esc(a.channel || a.friendly_name)}</span></div>
+          <h2>${esc(p.title)}${live ? `<span class="chip">LIVE</span>` : ""}</h2>
+          ${p.subtitle ? `<div class="subtitle">${esc(p.subtitle)}</div>` : ""}
+          <div class="meta">
+            <span>${esc(this._day(p._s))}, ${this._t(p._s)} – ${this._t(p._e)} (${dur} Min.)</span>
+            ${p.category ? `<span class="chip" style="margin:0">${esc(p.category)}</span>` : ""}
+            ${p.episode ? `<span class="chip" style="margin:0">${esc(p.episode)}</span>` : ""}
+          </div>
+          ${live ? `<div class="progress"><div style="width:${(((now - p._s) / (p._e - p._s)) * 100).toFixed(1)}%"></div></div>` : ""}
+          ${p.description ? `<p>${esc(p.description)}</p>` : ""}
+          ${
+            later.length
+              ? `<div class="later"><div class="channel" style="cursor:default">Danach auf ${esc(a.channel || a.friendly_name)}</div>${later
+                  .map(
+                    (q, i) =>
+                      `<div data-action="detail" data-entity="${s.entity_id}" data-idx="${this._detail.idx + 1 + i}"><span class="t">${this._t(q._s)}</span><b>${esc(q.title)}</b></div>`
+                  )
+                  .join("")}</div>`
+              : ""
+          }
+        </div>
+      </div>
+    </div>`;
+  }
+
+  /* ---------- Interaktion ---------- */
+
+  _onClick(e) {
+    const el = e.composedPath().find((n) => n.dataset && n.dataset.action);
+    if (!el) return;
+    const action = el.dataset.action;
+    if (action === "noop") return;
+    e.stopPropagation();
+    if (action === "view") {
+      this._view = el.dataset.view;
+      this._detail = null;
+    } else if (action === "detail") {
+      const idx = Number(el.dataset.idx);
+      if (idx < 0) return;
+      this._detail = { entity: el.dataset.entity, idx };
+    } else if (action === "close") {
+      this._detail = null;
+    } else if (action === "tl") {
+      const dir = Number(el.dataset.dir);
+      this._tlOffset = dir === 0 ? 0 : this._tlOffset + dir * Math.max(1, Math.floor((Number(this._config.hours) || 3) / 2));
+      const wrap = this.shadowRoot.querySelector(".tl-wrap");
+      if (wrap) wrap.scrollLeft = 0;
+    }
+    this._render();
+  }
+}
+
+if (!customElements.get("tv-programm-card")) {
+  customElements.define("tv-programm-card", TvProgrammCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({
+    type: "tv-programm-card",
+    name: "TV-Programm",
+    description: "Zeigt das aktuelle Fernsehprogramm: Jetzt, 20:15 und Zeitleiste.",
+    preview: false,
+  });
+  console.info(`%c TV-PROGRAMM-CARD %c ${CARD_VERSION} `, "background:#03a9f4;color:#fff;border-radius:3px 0 0 3px", "background:#555;color:#fff;border-radius:0 3px 3px 0");
+}

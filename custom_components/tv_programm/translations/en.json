@@ -1,0 +1,46 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up TV guide",
+        "description": "Enter the URL of an XMLTV file (.xml or .xml.gz).",
+        "data": {
+          "name": "Name",
+          "url": "XMLTV URL"
+        }
+      },
+      "channels": {
+        "title": "Select channels",
+        "description": "Found {count} channels. Select the channels to show; selection order is card order.",
+        "data": {
+          "channels": "Channels"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not load the URL.",
+      "invalid_xmltv": "Not a valid XMLTV file.",
+      "no_channels": "No channels found in the file.",
+      "no_selection": "Select at least one channel."
+    },
+    "abort": {
+      "already_configured": "This XMLTV source is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Select channels",
+        "data": {
+          "channels": "Channels"
+        }
+      }
+    },
+    "error": {
+      "no_selection": "Select at least one channel."
+    },
+    "abort": {
+      "cannot_connect": "The XMLTV source is not reachable right now."
+    }
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "TV-Programm einrichten",
+        "description": "Gib die Adresse einer XMLTV-Datei an (auch .xml.gz).",
+        "data": {
+          "name": "Name",
+          "url": "XMLTV-URL"
+        }
+      },
+      "channels": {
+        "title": "Sender auswählen",
+        "description": "In der Datei wurden {count} Sender gefunden. Wähle die Sender, die angezeigt werden sollen. Die Reihenfolge der Auswahl ist die Reihenfolge in der Karte.",
+        "data": {
+          "channels": "Sender"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Die URL konnte nicht geladen werden.",
+      "invalid_xmltv": "Die Datei ist keine gültige XMLTV-Datei.",
+      "no_channels": "In der Datei wurden keine Sender gefunden.",
+      "no_selection": "Bitte mindestens einen Sender auswählen."
+    },
+    "abort": {
+      "already_configured": "Diese XMLTV-Quelle ist bereits eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Sender auswählen",
+        "data": {
+          "channels": "Sender"
+        }
+      }
+    },
+    "error": {
+      "no_selection": "Bitte mindestens einen Sender auswählen."
+    },
+    "abort": {
+      "cannot_connect": "Die XMLTV-Quelle ist gerade nicht erreichbar."
+    }
+  }
+}
