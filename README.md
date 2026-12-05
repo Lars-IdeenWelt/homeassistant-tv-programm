@@ -47,7 +47,14 @@ Dashboard bearbeiten → Karte hinzufügen → „TV-Programm“ suchen, oder pe
 type: custom:tv-programm-card
 ```
 
-Alle Optionen:
+### Visueller Editor
+Im Karten-Editor kannst du alles ohne YAML einstellen:
+- **Sender sortieren**: am Griff ⠿ ziehen (Maus und Touch) oder mit den Pfeilen ▲▼ verschieben
+- **Sender ausblenden** mit dem Schalter. Ausgeblendete Sender stehen grau am Ende der Liste.
+- **Zurücksetzen**: alle Sender in der Reihenfolge der Integration. Neu hinzugefügte Sender erscheinen dann automatisch.
+- Überschrift, Start-Ansicht, Uhrzeit fürs Abendprogramm, Stunden der Zeitleiste, Tabs und Beschreibung
+
+Alle Optionen in YAML:
 
 ```yaml
 type: custom:tv-programm-card

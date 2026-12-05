@@ -12,7 +12,7 @@
  * show_description: true      (Kurzbeschreibung in der Jetzt-Ansicht)
  */
 
-const CARD_VERSION = "1.0.0";
+const CARD_VERSION = "1.1.0";
 
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -133,6 +133,10 @@ class TvProgrammCard extends HTMLElement {
     return { title: "TV-Programm", view: "now" };
   }
 
+  static getConfigElement() {
+    return document.createElement("tv-programm-card-editor");
+  }
+
   setConfig(config) {
     this._config = {
       title: "TV-Programm",
@@ -146,7 +150,9 @@ class TvProgrammCard extends HTMLElement {
     if (!["now", "primetime", "timeline"].includes(this._config.view)) {
       throw new Error("view muss now, primetime oder timeline sein");
     }
-    this._view = this._view || this._config.view;
+    // Start-Ansicht übernehmen, wenn sie neu ist oder im Editor geändert wurde
+    if (!this._view || this._config.view !== this._configuredView) this._view = this._config.view;
+    this._configuredView = this._config.view;
     this._sig = "";
     if (this._hass) this._render();
   }
@@ -467,6 +473,325 @@ class TvProgrammCard extends HTMLElement {
     }
     this._render();
   }
+}
+
+
+/* ===================== Karten-Editor ===================== */
+
+const EDITOR_STYLE = `
+:host { display:block; }
+.section { margin-top: 20px; }
+.section h3 { font-size: .95rem; font-weight: 500; margin: 0 0 4px; color: var(--primary-text-color); display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.hint { font-size: .8rem; color: var(--secondary-text-color); margin: 0 0 8px; }
+.list { border: 1px solid var(--divider-color, rgba(127,127,127,.25)); border-radius: 10px; overflow: hidden; }
+.item { display:flex; align-items:center; gap:10px; padding:6px 8px; background: var(--card-background-color, #fff); border-bottom: 1px solid var(--divider-color, rgba(127,127,127,.2)); user-select:none; }
+.item:last-child { border-bottom: none; }
+.item.off { opacity: .5; }
+.item.dragging { opacity: .35; }
+.item.over-top { box-shadow: inset 0 2px 0 var(--primary-color, #03a9f4); }
+.item.over-bottom { box-shadow: inset 0 -2px 0 var(--primary-color, #03a9f4); }
+.handle { cursor: grab; color: var(--secondary-text-color); display:flex; padding: 4px; touch-action: none; }
+.handle:active { cursor: grabbing; }
+.pos { width: 20px; text-align: right; font-size: .75rem; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+.logo { width:32px; height:32px; flex:0 0 32px; border-radius:7px; background: var(--secondary-background-color, rgba(127,127,127,.12)); display:flex; align-items:center; justify-content:center; overflow:hidden; font-size:.65rem; font-weight:700; color: var(--secondary-text-color); }
+.logo img { max-width:80%; max-height:80%; object-fit:contain; }
+.name { flex: 1 1 auto; min-width:0; }
+.name div { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.name .n { font-size: .9rem; color: var(--primary-text-color); }
+.name .e { font-size: .72rem; color: var(--secondary-text-color); }
+button.ib { all: unset; cursor: pointer; width: 30px; height: 30px; border-radius: 50%; display:flex; align-items:center; justify-content:center; color: var(--secondary-text-color); }
+button.ib:hover:not([disabled]) { background: var(--secondary-background-color, rgba(127,127,127,.15)); color: var(--primary-text-color); }
+button.ib[disabled] { opacity: .25; cursor: default; }
+button.ib:focus-visible { outline: 2px solid var(--primary-color, #03a9f4); }
+button.link { all: unset; cursor:pointer; font-size:.8rem; color: var(--primary-color, #03a9f4); }
+button.link:hover { text-decoration: underline; }
+.toggle { width: 34px; height: 20px; border-radius: 10px; background: var(--disabled-color, #bdbdbd); position: relative; cursor: pointer; flex: 0 0 34px; transition: background .15s; border:none; padding:0; }
+.toggle::after { content:""; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:#fff; transition: left .15s; box-shadow: 0 1px 2px rgba(0,0,0,.3); }
+.toggle.on { background: var(--primary-color, #03a9f4); }
+.toggle.on::after { left: 16px; }
+.empty { padding: 16px; text-align:center; color: var(--secondary-text-color); font-size:.85rem; }
+svg { width: 20px; height: 20px; fill: currentColor; }
+`;
+
+const ICONS = {
+  drag: "M9,3H11V5H9V3M13,3H15V5H13V3M9,7H11V9H9V7M13,7H15V9H13V7M9,11H11V13H9V11M13,11H15V13H13V11M9,15H11V17H9V15M13,15H15V17H13V15M9,19H11V21H9V19M13,19H15V21H13V19Z",
+  up: "M7.41,15.41L12,10.83L16.59,15.41L18,14L12,8L6,14L7.41,15.41Z",
+  down: "M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z",
+};
+const svg = (d) => `<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`;
+
+const FORM_SCHEMA = [
+  { name: "title", selector: { text: {} } },
+  {
+    type: "grid",
+    name: "",
+    schema: [
+      {
+        name: "view",
+        selector: {
+          select: {
+            mode: "dropdown",
+            options: [
+              { value: "now", label: "Jetzt" },
+              { value: "primetime", label: "Abendprogramm" },
+              { value: "timeline", label: "Zeitleiste" },
+            ],
+          },
+        },
+      },
+      { name: "primetime", selector: { text: {} } },
+      { name: "hours", selector: { number: { min: 1, max: 12, step: 1, mode: "box" } } },
+    ],
+  },
+  {
+    type: "grid",
+    name: "",
+    schema: [
+      { name: "show_tabs", selector: { boolean: {} } },
+      { name: "show_description", selector: { boolean: {} } },
+    ],
+  },
+];
+
+const FORM_LABELS = {
+  title: "Überschrift",
+  view: "Start-Ansicht",
+  primetime: "Uhrzeit Abendprogramm",
+  hours: "Stunden in der Zeitleiste",
+  show_tabs: "Tabs anzeigen",
+  show_description: "Beschreibung anzeigen",
+};
+
+const FORM_DEFAULTS = { title: "TV-Programm", view: "now", primetime: "20:15", hours: 3, show_tabs: true, show_description: true };
+
+class TvProgrammCardEditor extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._config = {};
+    this._built = false;
+    this._dragId = null;
+  }
+
+  setConfig(config) {
+    this._config = { ...config };
+    this._build();
+    this._updateForm();
+    this._renderList();
+  }
+
+  set hass(hass) {
+    const first = !this._hass;
+    this._hass = hass;
+    this._build();
+    if (this._form) this._form.hass = hass;
+    // Liste nur neu zeichnen, wenn sich die Senderauswahl ändert
+    const key = this._allChannels().map((s) => s.entity_id).join(",");
+    if (first || key !== this._channelKey) {
+      this._channelKey = key;
+      this._renderList();
+    }
+  }
+
+  /* --- Daten --- */
+
+  _allChannels() {
+    if (!this._hass) return [];
+    return Object.values(this._hass.states)
+      .filter((s) => s.entity_id.startsWith("sensor.") && s.attributes.tv_programm)
+      .sort((a, b) => (a.attributes.order ?? 0) - (b.attributes.order ?? 0));
+  }
+
+  _configured() {
+    const e = this._config.entities;
+    return Array.isArray(e) && e.length ? e.map((x) => (typeof x === "string" ? x : x.entity)) : null;
+  }
+
+  /** Liste aller Sender in Anzeigereihenfolge: [{id, on}] */
+  _items() {
+    const all = this._allChannels().map((s) => s.entity_id);
+    const conf = this._configured();
+    if (!conf) return all.map((id) => ({ id, on: true }));
+    const on = conf.filter((id) => all.includes(id) || this._hass?.states[id]);
+    const off = all.filter((id) => !on.includes(id));
+    return [...on.map((id) => ({ id, on: true })), ...off.map((id) => ({ id, on: false }))];
+  }
+
+  _commit(items) {
+    const config = { ...this._config };
+    const enabled = items.filter((i) => i.on).map((i) => i.id);
+    const auto = this._allChannels().map((s) => s.entity_id);
+    // Entspricht alles der Standardreihenfolge? Dann Liste weglassen -> neue Sender erscheinen automatisch
+    if (enabled.length === auto.length && enabled.every((id, i) => id === auto[i])) delete config.entities;
+    else config.entities = enabled;
+    this._fire(config);
+  }
+
+  _fire(config) {
+    this._config = config;
+    this._renderList();
+    this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
+  }
+
+  /* --- Aufbau --- */
+
+  _build() {
+    if (this._built) return;
+    this._built = true;
+    this.shadowRoot.innerHTML = `<style>${EDITOR_STYLE}</style>
+      <div id="form"></div>
+      <div class="section">
+        <h3><span>Sender &amp; Reihenfolge</span><button class="link" id="reset" title="Alle Sender in der Reihenfolge der Integration anzeigen">Zurücksetzen</button></h3>
+        <p class="hint">Ziehe Sender am Griff oder nutze die Pfeile. Mit dem Schalter blendest du einen Sender aus.</p>
+        <div class="list" id="list"></div>
+      </div>`;
+
+    const formHost = this.shadowRoot.getElementById("form");
+    if (customElements.get("ha-form")) {
+      this._form = document.createElement("ha-form");
+      this._form.schema = FORM_SCHEMA;
+      this._form.computeLabel = (s) => FORM_LABELS[s.name] ?? s.name;
+      this._form.addEventListener("value-changed", (ev) => {
+        ev.stopPropagation();
+        const value = { ...ev.detail.value };
+        const config = { ...this._config };
+        for (const key of Object.keys(FORM_LABELS)) {
+          if (value[key] === undefined || value[key] === "" || value[key] === null) delete config[key];
+          else config[key] = value[key];
+        }
+        // Title darf leer sein (= keine Überschrift)
+        if (value.title === "") config.title = "";
+        this._fire(config);
+      });
+      if (this._hass) this._form.hass = this._hass;
+      formHost.appendChild(this._form);
+    }
+
+    this.shadowRoot.getElementById("reset").addEventListener("click", () => {
+      const config = { ...this._config };
+      delete config.entities;
+      this._fire(config);
+    });
+
+    const list = this.shadowRoot.getElementById("list");
+    list.addEventListener("click", (e) => this._onListClick(e));
+    list.addEventListener("pointerdown", (e) => this._onPointerDown(e));
+  }
+
+  _updateForm() {
+    if (!this._form) return;
+    this._form.data = { ...FORM_DEFAULTS, ...this._config };
+  }
+
+  _renderList() {
+    const list = this.shadowRoot.getElementById("list");
+    if (!list || !this._hass) return;
+    const items = this._items();
+    if (!items.length) {
+      list.innerHTML = `<div class="empty">Keine Sender gefunden. Richte zuerst die Integration „TV-Programm“ ein.</div>`;
+      return;
+    }
+    const onCount = items.filter((i) => i.on).length;
+    let pos = 0;
+    list.innerHTML = items
+      .map((item, idx) => {
+        const st = this._hass.states[item.id];
+        const a = st?.attributes || {};
+        const name = a.channel || a.friendly_name || item.id;
+        const logo = a.logo || a.entity_picture;
+        if (item.on) pos += 1;
+        return `<div class="item ${item.on ? "" : "off"}" data-id="${esc(item.id)}" data-idx="${idx}">
+          <span class="handle" title="Ziehen zum Sortieren" ${item.on ? "" : 'style="visibility:hidden"'}>${svg(ICONS.drag)}</span>
+          <span class="pos">${item.on ? pos : ""}</span>
+          <span class="logo">${logo ? `<img src="${esc(logo)}" alt="">` : esc(TvProgrammCard.prototype._abbr(name))}</span>
+          <span class="name"><div class="n">${esc(name)}</div><div class="e">${esc(item.id)}</div></span>
+          <button class="ib" data-move="-1" title="Nach oben" aria-label="${esc(name)} nach oben" ${item.on && pos > 1 ? "" : "disabled"}>${svg(ICONS.up)}</button>
+          <button class="ib" data-move="1" title="Nach unten" aria-label="${esc(name)} nach unten" ${item.on && pos < onCount ? "" : "disabled"}>${svg(ICONS.down)}</button>
+          <button class="toggle ${item.on ? "on" : ""}" data-toggle role="switch" aria-checked="${item.on}" aria-label="${esc(name)} anzeigen" title="${item.on ? "Ausblenden" : "Anzeigen"}"></button>
+        </div>`;
+      })
+      .join("");
+  }
+
+  /* --- Interaktion --- */
+
+  _onListClick(e) {
+    const btn = e.composedPath().find((n) => n instanceof HTMLButtonElement);
+    if (!btn || btn.disabled) return;
+    const row = btn.closest(".item");
+    const items = this._items();
+    const idx = Number(row.dataset.idx);
+    if (btn.hasAttribute("data-toggle")) {
+      const item = items[idx];
+      item.on = !item.on;
+      items.splice(idx, 1);
+      // Eingeschaltete ans Ende der aktiven Liste, ausgeschaltete ans Ende
+      const lastOn = items.filter((i) => i.on).length;
+      items.splice(item.on ? lastOn : items.length, 0, item);
+      if (!items.some((i) => i.on)) return; // mindestens ein Sender bleibt sichtbar
+      this._commit(items);
+      return;
+    }
+    if (btn.dataset.move) {
+      const to = idx + Number(btn.dataset.move);
+      if (to < 0 || to >= items.length || !items[to].on) return;
+      [items[idx], items[to]] = [items[to], items[idx]];
+      this._commit(items);
+      this.shadowRoot.querySelector(`.item[data-idx="${to}"] [data-move="${btn.dataset.move}"]`)?.focus();
+    }
+  }
+
+  // Sortieren per Ziehen – Pointer Events, funktioniert mit Maus und Touch
+  _onPointerDown(e) {
+    const handle = e.composedPath().find((n) => n.classList?.contains("handle"));
+    if (!handle) return;
+    const row = handle.closest(".item");
+    if (row.classList.contains("off")) return;
+    e.preventDefault();
+    const list = this.shadowRoot.getElementById("list");
+    const rows = [...list.querySelectorAll(".item:not(.off)")];
+    const from = Number(row.dataset.idx);
+    let target = from;
+    row.classList.add("dragging");
+    handle.setPointerCapture?.(e.pointerId);
+
+    const move = (ev) => {
+      rows.forEach((r) => r.classList.remove("over-top", "over-bottom"));
+      let hit = rows[rows.length - 1];
+      for (const r of rows) {
+        const box = r.getBoundingClientRect();
+        if (ev.clientY < box.top + box.height / 2) { hit = r; break; }
+        hit = null;
+      }
+      if (hit) {
+        hit.classList.add("over-top");
+        target = Number(hit.dataset.idx);
+      } else {
+        rows[rows.length - 1].classList.add("over-bottom");
+        target = rows.length;
+      }
+    };
+    const up = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      handle.removeEventListener("pointercancel", up);
+      row.classList.remove("dragging");
+      rows.forEach((r) => r.classList.remove("over-top", "over-bottom"));
+      let to = target > from ? target - 1 : target;
+      if (to === from) return;
+      const items = this._items();
+      const [item] = items.splice(from, 1);
+      items.splice(to, 0, item);
+      this._commit(items);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+    handle.addEventListener("pointercancel", up);
+  }
+}
+
+if (!customElements.get("tv-programm-card-editor")) {
+  customElements.define("tv-programm-card-editor", TvProgrammCardEditor);
 }
 
 if (!customElements.get("tv-programm-card")) {
