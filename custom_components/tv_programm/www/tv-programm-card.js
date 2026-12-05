@@ -12,7 +12,7 @@
  * show_description: true      (Kurzbeschreibung in der Jetzt-Ansicht)
  */
 
-const CARD_VERSION = "1.1.0";
+const CARD_VERSION = "1.2.0";
 
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -511,6 +511,24 @@ button.link:hover { text-decoration: underline; }
 .toggle.on::after { left: 16px; }
 .empty { padding: 16px; text-align:center; color: var(--secondary-text-color); font-size:.85rem; }
 svg { width: 20px; height: 20px; fill: currentColor; }
+.section.first { margin-top: 0; }
+.seg { display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; }
+.seg button { all:unset; box-sizing:border-box; cursor:pointer; border:1.5px solid var(--divider-color, rgba(127,127,127,.3)); border-radius:10px; padding:10px 8px; display:flex; flex-direction:column; align-items:center; gap:4px; text-align:center; color: var(--secondary-text-color); transition: border-color .15s, background .15s, color .15s; }
+.seg button:hover { border-color: var(--primary-color, #03a9f4); }
+.seg button:focus-visible { outline: 2px solid var(--primary-color, #03a9f4); outline-offset: 1px; }
+.seg button.active { border-color: var(--primary-color, #03a9f4); background: color-mix(in srgb, var(--primary-color, #03a9f4) 10%, transparent); color: var(--primary-color, #03a9f4); }
+.seg svg { width: 26px; height: 26px; }
+.seg .l { font-size:.88rem; font-weight:500; color: var(--primary-text-color); }
+.seg .active .l { color: var(--primary-color, #03a9f4); }
+.seg .s { font-size:.72rem; line-height:1.2; }
+.opt { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 2px 0; font-size:.88rem; color: var(--primary-text-color); cursor:pointer; }
+.opt small { display:block; color: var(--secondary-text-color); font-size:.75rem; }
+.fields { display:grid; grid-template-columns: 1fr 1fr; gap:10px 12px; }
+.field { display:flex; flex-direction:column; gap:4px; font-size:.78rem; color: var(--secondary-text-color); }
+.field.wide { grid-column: 1 / -1; }
+.field input { font: inherit; font-size:.92rem; color: var(--primary-text-color); background: var(--secondary-background-color, rgba(127,127,127,.08)); border:1px solid var(--divider-color, rgba(127,127,127,.3)); border-radius:8px; padding:8px 10px; outline:none; box-sizing:border-box; width:100%; color-scheme: light dark; }
+.field input:focus { border-color: var(--primary-color, #03a9f4); }
+@media (max-width: 420px) { .seg .s { display:none; } .fields { grid-template-columns: 1fr; } }
 `;
 
 const ICONS = {
@@ -520,47 +538,11 @@ const ICONS = {
 };
 const svg = (d) => `<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`;
 
-const FORM_SCHEMA = [
-  { name: "title", selector: { text: {} } },
-  {
-    type: "grid",
-    name: "",
-    schema: [
-      {
-        name: "view",
-        selector: {
-          select: {
-            mode: "dropdown",
-            options: [
-              { value: "now", label: "Jetzt" },
-              { value: "primetime", label: "Abendprogramm" },
-              { value: "timeline", label: "Zeitleiste" },
-            ],
-          },
-        },
-      },
-      { name: "primetime", selector: { text: {} } },
-      { name: "hours", selector: { number: { min: 1, max: 12, step: 1, mode: "box" } } },
-    ],
-  },
-  {
-    type: "grid",
-    name: "",
-    schema: [
-      { name: "show_tabs", selector: { boolean: {} } },
-      { name: "show_description", selector: { boolean: {} } },
-    ],
-  },
+const VIEW_OPTIONS = [
+  { id: "now", label: "Jetzt", sub: "Was gerade läuft", icon: "M10,16.5V7.5L16,12M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2Z" },
+  { id: "primetime", label: "Abendprogramm", sub: "Was heute Abend läuft", icon: "M18.97,15.95C19.8,15.87 20.69,17.05 20.16,17.8C19.84,18.25 19.5,18.67 19.08,19.07C15.17,23 8.84,23 4.94,19.07C1.03,15.17 1.03,8.83 4.94,4.93C5.34,4.53 5.76,4.17 6.21,3.85C6.96,3.32 8.14,4.21 8.06,5.04C7.79,7.9 8.75,10.87 10.95,13.06C13.14,15.26 16.1,16.22 18.97,15.95Z" },
+  { id: "timeline", label: "Zeitleiste", sub: "Programm als Raster", icon: "M2,4H10V8H2V4M12,4H22V8H12V4M2,10H6V14H2V10M8,10H18V14H8V10M20,10H22V14H20V10M2,16H14V20H2V16M16,16H22V20H16V16Z" },
 ];
-
-const FORM_LABELS = {
-  title: "Überschrift",
-  view: "Start-Ansicht",
-  primetime: "Uhrzeit Abendprogramm",
-  hours: "Stunden in der Zeitleiste",
-  show_tabs: "Tabs anzeigen",
-  show_description: "Beschreibung anzeigen",
-};
 
 const FORM_DEFAULTS = { title: "TV-Programm", view: "now", primetime: "20:15", hours: 3, show_tabs: true, show_description: true };
 
@@ -584,7 +566,6 @@ class TvProgrammCardEditor extends HTMLElement {
     const first = !this._hass;
     this._hass = hass;
     this._build();
-    if (this._form) this._form.hass = hass;
     // Liste nur neu zeichnen, wenn sich die Senderauswahl ändert
     const key = this._allChannels().map((s) => s.entity_id).join(",");
     if (first || key !== this._channelKey) {
@@ -639,33 +620,48 @@ class TvProgrammCardEditor extends HTMLElement {
     if (this._built) return;
     this._built = true;
     this.shadowRoot.innerHTML = `<style>${EDITOR_STYLE}</style>
-      <div id="form"></div>
+      <div class="section first">
+        <h3>Ansicht</h3>
+        <p class="hint">Was die Karte anzeigen soll.</p>
+        <div class="seg" role="radiogroup" aria-label="Ansicht">${VIEW_OPTIONS.map(
+          (v) => `<button data-view="${v.id}" role="radio">${svg(v.icon)}<span class="l">${v.label}</span><span class="s">${v.sub}</span></button>`
+        ).join("")}</div>
+        <label class="opt"><span>Umschalter anzeigen<small>Tabs, um in der Karte zwischen den Ansichten zu wechseln</small></span><button class="toggle" data-key="show_tabs" role="switch" aria-label="Umschalter anzeigen"></button></label>
+      </div>
+      <div class="section">
+        <h3>Darstellung</h3>
+        <div class="fields">
+          <label class="field wide">Überschrift<input type="text" data-key="title" placeholder="leer = keine Überschrift"></label>
+          <label class="field">Abendprogramm um<input type="time" data-key="primetime"></label>
+          <label class="field">Stunden in der Zeitleiste<input type="number" min="1" max="12" step="1" data-key="hours"></label>
+        </div>
+        <label class="opt"><span>Kurzbeschreibung anzeigen<small>in der Ansicht „Jetzt“</small></span><button class="toggle" data-key="show_description" role="switch" aria-label="Kurzbeschreibung anzeigen"></button></label>
+      </div>
       <div class="section">
         <h3><span>Sender &amp; Reihenfolge</span><button class="link" id="reset" title="Alle Sender in der Reihenfolge der Integration anzeigen">Zurücksetzen</button></h3>
         <p class="hint">Ziehe Sender am Griff oder nutze die Pfeile. Mit dem Schalter blendest du einen Sender aus.</p>
         <div class="list" id="list"></div>
       </div>`;
 
-    const formHost = this.shadowRoot.getElementById("form");
-    if (customElements.get("ha-form")) {
-      this._form = document.createElement("ha-form");
-      this._form.schema = FORM_SCHEMA;
-      this._form.computeLabel = (s) => FORM_LABELS[s.name] ?? s.name;
-      this._form.addEventListener("value-changed", (ev) => {
-        ev.stopPropagation();
-        const value = { ...ev.detail.value };
-        const config = { ...this._config };
-        for (const key of Object.keys(FORM_LABELS)) {
-          if (value[key] === undefined || value[key] === "" || value[key] === null) delete config[key];
-          else config[key] = value[key];
-        }
-        // Title darf leer sein (= keine Überschrift)
-        if (value.title === "") config.title = "";
-        this._fire(config);
-      });
-      if (this._hass) this._form.hass = this._hass;
-      formHost.appendChild(this._form);
-    }
+    const root = this.shadowRoot;
+    root.querySelectorAll(".seg button").forEach((b) =>
+      b.addEventListener("click", () => this._set("view", b.dataset.view))
+    );
+    root.querySelectorAll(".toggle[data-key]").forEach((b) =>
+      b.addEventListener("click", (e) => {
+        e.preventDefault();
+        this._set(b.dataset.key, !this._value(b.dataset.key));
+      })
+    );
+    root.querySelectorAll("input[data-key]").forEach((inp) =>
+      inp.addEventListener("change", () => {
+        const key = inp.dataset.key;
+        let val = inp.value.trim();
+        if (key === "hours") val = Math.min(12, Math.max(1, parseInt(val, 10) || FORM_DEFAULTS.hours));
+        if (key === "primetime" && !/^\d{1,2}:\d{2}$/.test(val)) val = FORM_DEFAULTS.primetime;
+        this._set(key, val);
+      })
+    );
 
     this.shadowRoot.getElementById("reset").addEventListener("click", () => {
       const config = { ...this._config };
@@ -678,9 +674,34 @@ class TvProgrammCardEditor extends HTMLElement {
     list.addEventListener("pointerdown", (e) => this._onPointerDown(e));
   }
 
+  _value(key) {
+    return this._config[key] ?? FORM_DEFAULTS[key];
+  }
+
+  _set(key, value) {
+    const config = { ...this._config, [key]: value };
+    this._fire(config);
+    this._updateForm();
+  }
+
   _updateForm() {
-    if (!this._form) return;
-    this._form.data = { ...FORM_DEFAULTS, ...this._config };
+    const root = this.shadowRoot;
+    const view = this._value("view");
+    root.querySelectorAll(".seg button").forEach((b) => {
+      const on = b.dataset.view === view;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-checked", on);
+    });
+    root.querySelectorAll(".toggle[data-key]").forEach((b) => {
+      const on = !!this._value(b.dataset.key);
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-checked", on);
+    });
+    root.querySelectorAll("input[data-key]").forEach((inp) => {
+      if (root.activeElement === inp) return; // nicht beim Tippen überschreiben
+      const v = String(this._value(inp.dataset.key) ?? "");
+      if (inp.value !== v) inp.value = v;
+    });
   }
 
   _renderList() {
