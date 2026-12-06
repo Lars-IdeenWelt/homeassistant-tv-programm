@@ -7,7 +7,7 @@ CONF_URL = "url"
 CONF_CHANNELS = "channels"
 
 DEFAULT_NAME = "TV-Programm"
-DEFAULT_URL = "https://epg.pw/xmltv/epg_DE.xml.gz"
+DEFAULT_URL = "https://iptv-epg.org/files/epg-de.xml.gz"
 
 # Wie oft die XMLTV-Datei neu geladen wird
 UPDATE_INTERVAL = timedelta(hours=6)

@@ -1,4 +1,6 @@
-# 📺 TV-Programm für Home Assistant
+<img src="icon.png" alt="" width="96" align="right">
+
+# TV-Programm für Home Assistant
 
 Eine Home-Assistant-Integration, die das Fernsehprogramm aus einer **XMLTV-Quelle** lädt und mit einer eigenen Karte darstellt:
 
@@ -22,7 +24,7 @@ Eine Home-Assistant-Integration, die das Fernsehprogramm aus einer **XMLTV-Quell
 ## Einrichtung
 
 1. *Einstellungen → Geräte & Dienste → Integration hinzufügen → **TV-Programm***
-2. XMLTV-URL eingeben (`.xml` oder `.xml.gz`). Vorgabe: `https://epg.pw/xmltv/epg_DE.xml.gz`
+2. XMLTV-URL eingeben (`.xml` oder `.xml.gz`). Vorgabe: `https://iptv-epg.org/files/epg-de.xml.gz`
 3. Sender auswählen. Die Reihenfolge der Auswahl ist die Reihenfolge in der Karte.
 
 Die Senderauswahl lässt sich später über **Konfigurieren** ändern.
@@ -30,9 +32,9 @@ Die Senderauswahl lässt sich später über **Konfigurieren** ändern.
 ### Mögliche XMLTV-Quellen (Deutschland)
 | Quelle | URL |
 |---|---|
+| iptv-epg.org (Standard) | `https://iptv-epg.org/files/epg-de.xml.gz` |
 | epg.pw | `https://epg.pw/xmltv/epg_DE.xml.gz` |
 | open-epg | `https://www.open-epg.com/files/germany1.xml` (weitere: `germany2.xml` …) |
-| iptv-epg.org | `https://iptv-epg.org/files/epg-de.xml.gz` |
 | Eigene | z. B. aus [iptv-org/epg](https://github.com/iptv-org/epg), WebGrab+Plus, tvheadend (`http://<tvh>:9981/xmltv/channels`) |
 
 > Freie Quellen ändern sich gelegentlich. Wenn eine nicht mehr geht, einfach eine andere URL verwenden.
@@ -94,6 +96,9 @@ action:
 ```
 
 Das umfangreiche Programm-Attribut wird **nicht** in der Recorder-Datenbank gespeichert.
+
+## Icon
+Das Integrations-Icon liegt in `custom_components/tv_programm/brand/` und wird ab **Home Assistant 2026.3** automatisch angezeigt (Geräte & Dienste, Integrationssuche). In älteren Versionen erscheint stattdessen ein Platzhalter.
 
 ## Technisches
 - Die XMLTV-Datei wird alle 6 Stunden neu geladen; gespeichert werden 6 h Vergangenheit bis 48 h Zukunft.
