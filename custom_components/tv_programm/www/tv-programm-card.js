@@ -12,7 +12,7 @@
  * show_description: true      (Kurzbeschreibung in der Jetzt-Ansicht)
  */
 
-const CARD_VERSION = "1.2.0";
+const CARD_VERSION = "1.2.1";
 
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -100,15 +100,26 @@ ha-card { overflow: hidden; }
 .iconbtn ha-icon { --mdc-icon-size: 18px; }
 
 /* Details */
-.overlay { position:fixed; inset:0; background: rgba(0,0,0,.45); z-index:100; display:flex; align-items:center; justify-content:center; padding:16px; box-sizing:border-box; animation: fade .15s; }
-.sheet { background: var(--card-background-color, #fff); width:100%; max-width:560px; max-height: 85vh; overflow:auto; border-radius: var(--tvp-radius); box-shadow: 0 10px 40px rgba(0,0,0,.35); animation: up .2s ease-out; }
-@media (max-width: 600px) { .overlay { align-items:flex-end; padding:0; } .sheet { border-radius: var(--tvp-radius) var(--tvp-radius) 0 0; } }
+/* Natives <dialog> im Top-Layer: unabhängig von Theme, transform, backdrop-filter oder overflow der Karte */
+dialog.dlg { border:none; padding:0; margin:auto; background:transparent; width: min(560px, calc(100vw - 32px)); max-width:none; max-height: 85vh; overflow:visible; color: var(--primary-text-color); }
+dialog.dlg::backdrop { background: rgba(0,0,0,.5); backdrop-filter: blur(3px); }
+dialog.dlg[open] { animation: fade .15s; }
+.sheet { background: linear-gradient(var(--card-background-color, #fff), var(--card-background-color, #fff)), var(--primary-background-color, #fafafa); outline:none; width:100%; max-height: 85vh; overflow:auto; overscroll-behavior: contain; border-radius: var(--tvp-radius); box-shadow: 0 10px 40px rgba(0,0,0,.35); animation: up .2s ease-out; position:relative; }
+.sheet .topbar { position:sticky; top:0; height:0; z-index:2; }
+.sheet .topbar .close { all:unset; cursor:pointer; position:absolute; right:10px; top:10px; width:40px; height:40px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+  background: linear-gradient(var(--card-background-color, #fff), var(--card-background-color, #fff)), var(--primary-background-color, #fafafa); color: var(--primary-text-color); box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+.sheet .topbar .close:focus-visible { outline: 2px solid var(--tvp-accent); }
+.sheet .topbar .close svg { width:22px; height:22px; fill: currentColor; }
+@media (max-width: 600px) {
+  dialog.dlg { width:100vw; margin: auto 0 0 0; max-height: 90vh; }
+  .sheet { max-height: 90vh; border-radius: var(--tvp-radius) var(--tvp-radius) 0 0; }
+}
 .sheet .hero { aspect-ratio: 16/7; background-size:cover; background-position:center; }
-.sheet .inner { padding:16px; }
+.sheet .inner { padding:16px 16px 20px; }
+.sheet .inner > .meta:first-child { padding-right: 48px; min-height: 40px; }
 .sheet h2 { margin: 4px 0 2px; font-size:1.2rem; font-weight:500; color: var(--primary-text-color); }
 .sheet .meta { font-size:.85rem; color: var(--secondary-text-color); display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
 .sheet p { font-size:.9rem; line-height:1.45; color: var(--primary-text-color); margin: 12px 0 0; white-space: pre-line; }
-.sheet .close { float:right; }
 .sheet .later { margin-top:16px; border-top:1px solid var(--divider-color, rgba(127,127,127,.2)); padding-top:8px; }
 .sheet .later div { display:flex; gap:10px; padding:4px 0; font-size:.85rem; cursor:pointer; }
 .sheet .later div:hover b { color: var(--tvp-accent); }
@@ -272,18 +283,90 @@ class TvProgrammCard extends HTMLElement {
         ).join("")}</div>`
       : "";
 
-    const scroll = this.shadowRoot.querySelector(".tl-wrap")?.scrollLeft;
-    this.shadowRoot.innerHTML = `<style>${STYLE}</style>
-      <ha-card style="position:relative">
+    this._ensureSkeleton();
+    const scroll = this._card.querySelector(".tl-wrap")?.scrollLeft;
+    this._card.innerHTML = `
         <div class="header">
           ${this._config.title ? `<h1>${esc(this._config.title)} <span class="clock">${this._t(now)}</span></h1>` : `<h1></h1>`}
           ${tabs}
         </div>
-        <div class="content">${body}</div>
-        ${this._detail ? this._renderDetail(now) : ""}
-      </ha-card>`;
-    const wrap = this.shadowRoot.querySelector(".tl-wrap");
+        <div class="content">${body}</div>`;
+    const wrap = this._card.querySelector(".tl-wrap");
     if (wrap && scroll != null) wrap.scrollLeft = scroll;
+    this._renderDialog(now);
+  }
+
+  _ensureSkeleton() {
+    if (this._card) return;
+    this.shadowRoot.innerHTML = `<style>${STYLE}</style><ha-card></ha-card><dialog class="dlg" aria-label="Sendungsdetails"></dialog>`;
+    this._card = this.shadowRoot.querySelector("ha-card");
+    this._dlg = this.shadowRoot.querySelector("dialog");
+    // Tippen auf den abgedunkelten Hintergrund schließt
+    this._dlg.addEventListener("click", (e) => {
+      if (e.target === this._dlg) this._closeDetail();
+    });
+    // Escape-Taste
+    this._dlg.addEventListener("cancel", (e) => {
+      e.preventDefault();
+      this._closeDetail();
+    });
+  }
+
+  _renderDialog(now) {
+    const dlg = this._dlg;
+    const html = this._detail ? this._renderDetail(now) : "";
+    if (!html) {
+      if (this._detail) this._detail = null;
+      if (dlg.open) this._closeDetail();
+      return;
+    }
+    const key = `${this._detail.entity}|${this._detail.idx}`;
+    const sheet = dlg.querySelector(".sheet");
+    const top = key === this._dlgKey && sheet ? sheet.scrollTop : 0;
+    dlg.innerHTML = html;
+    this._dlgKey = key;
+    const newSheet = dlg.querySelector(".sheet");
+    if (newSheet) newSheet.scrollTop = top;
+    if (!dlg.open) {
+      try {
+        dlg.showModal();
+      } catch (_e) {
+        dlg.setAttribute("open", "");
+      }
+      // Zurück-Taste (Android/Browser) schließt den Dialog statt die Seite zu verlassen
+      try {
+        history.pushState({ ...(history.state || {}), tvProgrammDetail: true }, "");
+        this._pushed = true;
+      } catch (_e) {
+        this._pushed = false;
+      }
+    }
+  }
+
+  _closeDetail(fromHistory = false) {
+    this._detail = null;
+    this._dlgKey = null;
+    if (this._dlg?.open) this._dlg.close();
+    if (this._dlg) this._dlg.innerHTML = "";
+    if (this._pushed) {
+      this._pushed = false;
+      if (!fromHistory && history.state?.tvProgrammDetail) history.back();
+    }
+  }
+
+  connectedCallback() {
+    this._onPop = () => {
+      if (this._pushed || this._dlg?.open) {
+        this._pushed = false;
+        this._closeDetail(true);
+      }
+    };
+    window.addEventListener("popstate", this._onPop);
+  }
+
+  disconnectedCallback() {
+    window.removeEventListener("popstate", this._onPop);
+    if (this._dlg?.open) this._closeDetail();
   }
 
   _renderNow(channels, now) {
@@ -418,11 +501,10 @@ class TvProgrammCard extends HTMLElement {
     const live = p._s <= now && now < p._e;
     const dur = Math.round((p._e - p._s) / 60000);
     const later = prog.slice(this._detail.idx + 1, this._detail.idx + 7);
-    return `<div class="overlay" data-action="close">
-      <div class="sheet" data-action="noop">
+    return `<div class="sheet" tabindex="-1" autofocus>
+        <div class="topbar"><button class="close" data-action="close" aria-label="Schließen" title="Schließen"><svg viewBox="0 0 24 24"><path d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg></button></div>
         ${p.image ? `<div class="hero" style="background-image:url('${esc(p.image)}')"></div>` : ""}
         <div class="inner">
-          <button class="iconbtn close" data-action="close" aria-label="Schließen"><ha-icon icon="mdi:close"></ha-icon></button>
           <div class="meta">${this._logo(s, true)}<span>${esc(a.channel || a.friendly_name)}</span></div>
           <h2>${esc(p.title)}${live ? `<span class="chip">LIVE</span>` : ""}</h2>
           ${p.subtitle ? `<div class="subtitle">${esc(p.subtitle)}</div>` : ""}
@@ -444,8 +526,7 @@ class TvProgrammCard extends HTMLElement {
               : ""
           }
         </div>
-      </div>
-    </div>`;
+      </div>`;
   }
 
   /* ---------- Interaktion ---------- */
@@ -458,13 +539,13 @@ class TvProgrammCard extends HTMLElement {
     e.stopPropagation();
     if (action === "view") {
       this._view = el.dataset.view;
-      this._detail = null;
     } else if (action === "detail") {
       const idx = Number(el.dataset.idx);
       if (idx < 0) return;
       this._detail = { entity: el.dataset.entity, idx };
     } else if (action === "close") {
-      this._detail = null;
+      this._closeDetail();
+      return;
     } else if (action === "tl") {
       const dir = Number(el.dataset.dir);
       this._tlOffset = dir === 0 ? 0 : this._tlOffset + dir * Math.max(1, Math.floor((Number(this._config.hours) || 3) / 2));
