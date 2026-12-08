@@ -12,7 +12,7 @@
  * show_description: true      (Kurzbeschreibung in der Jetzt-Ansicht)
  */
 
-const CARD_VERSION = "1.2.1";
+const CARD_VERSION = "1.3.1";
 
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -114,7 +114,7 @@ dialog.dlg[open] { animation: fade .15s; }
   dialog.dlg { width:100vw; margin: auto 0 0 0; max-height: 90vh; }
   .sheet { max-height: 90vh; border-radius: var(--tvp-radius) var(--tvp-radius) 0 0; }
 }
-.sheet .hero { aspect-ratio: 16/7; background-size:cover; background-position:center; }
+.sheet .hero { display:block; width:100%; height:auto; max-height:45vh; object-fit:cover; object-position:center top; background: var(--secondary-background-color, rgba(127,127,127,.12)); }
 .sheet .inner { padding:16px 16px 20px; }
 .sheet .inner > .meta:first-child { padding-right: 48px; min-height: 40px; }
 .sheet h2 { margin: 4px 0 2px; font-size:1.2rem; font-weight:500; color: var(--primary-text-color); }
@@ -503,7 +503,7 @@ class TvProgrammCard extends HTMLElement {
     const later = prog.slice(this._detail.idx + 1, this._detail.idx + 7);
     return `<div class="sheet" tabindex="-1" autofocus>
         <div class="topbar"><button class="close" data-action="close" aria-label="Schließen" title="Schließen"><svg viewBox="0 0 24 24"><path d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg></button></div>
-        ${p.image ? `<div class="hero" style="background-image:url('${esc(p.image)}')"></div>` : ""}
+        ${p.image ? `<img class="hero" src="${esc(p.image)}" alt="" onerror="this.remove()">` : ""}
         <div class="inner">
           <div class="meta">${this._logo(s, true)}<span>${esc(a.channel || a.friendly_name)}</span></div>
           <h2>${esc(p.title)}${live ? `<span class="chip">LIVE</span>` : ""}</h2>
