@@ -12,7 +12,7 @@
  * show_description: true      (Kurzbeschreibung in der Jetzt-Ansicht)
  */
 
-const CARD_VERSION = "1.3.1";
+const CARD_VERSION = "1.3.2";
 
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -78,7 +78,7 @@ ha-card { overflow: hidden; }
 .ptinfo { padding: 0 16px 8px; font-size:.85rem; color: var(--secondary-text-color); }
 
 /* Zeitleiste */
-.tl-wrap { overflow-x:auto; overflow-y:hidden; margin: 0 8px; border-radius: var(--tvp-radius); border:1px solid var(--divider-color, rgba(127,127,127,.2)); scrollbar-width: thin; }
+.tl-wrap { overflow-x:auto; overflow-y:hidden; overscroll-behavior-x: contain; touch-action: pan-x pan-y; margin: 0 8px; border-radius: var(--tvp-radius); border:1px solid var(--divider-color, rgba(127,127,127,.2)); scrollbar-width: thin; }
 .tl { position:relative; }
 .tl-row { display:flex; height:56px; border-bottom:1px solid var(--divider-color, rgba(127,127,127,.2)); }
 .tl-row:last-child { border-bottom:none; }
@@ -301,6 +301,22 @@ class TvProgrammCard extends HTMLElement {
     this.shadowRoot.innerHTML = `<style>${STYLE}</style><ha-card></ha-card><dialog class="dlg" aria-label="Sendungsdetails"></dialog>`;
     this._card = this.shadowRoot.querySelector("ha-card");
     this._dlg = this.shadowRoot.querySelector("dialog");
+    // Wischgesten in der Zeitleiste (und im Detailfenster) nicht an das Dashboard weitergeben.
+    // Sonst wechselt die Wisch-Navigation zwischen Dashboard-Ansichten (z. B. auf Tablets).
+    const SWIPE_EVENTS = ["touchstart", "touchmove", "touchend", "touchcancel", "pointerdown", "pointermove", "pointerup", "pointercancel", "mousedown", "mousemove", "mouseup"];
+    const isolate = (el, onlyTimeline) => {
+      for (const type of SWIPE_EVENTS) {
+        el.addEventListener(
+          type,
+          (e) => {
+            if (!onlyTimeline || e.composedPath().some((n) => n.classList?.contains("tl-wrap"))) e.stopPropagation();
+          },
+          { passive: true }
+        );
+      }
+    };
+    isolate(this._card, true);
+    isolate(this._dlg, false);
     // Tippen auf den abgedunkelten Hintergrund schließt
     this._dlg.addEventListener("click", (e) => {
       if (e.target === this._dlg) this._closeDetail();
