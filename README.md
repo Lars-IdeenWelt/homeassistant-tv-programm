@@ -2,6 +2,10 @@
 
 # TV-Programm für Home Assistant
 
+[![HACS](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz/)
+[![Release](https://img.shields.io/github/v/release/Lars-IdeenWelt/homeassistant-tv-programm)](https://github.com/Lars-IdeenWelt/homeassistant-tv-programm/releases)
+[![Validate](https://github.com/Lars-IdeenWelt/homeassistant-tv-programm/actions/workflows/validate.yml/badge.svg)](https://github.com/Lars-IdeenWelt/homeassistant-tv-programm/actions/workflows/validate.yml)
+
 Eine Home-Assistant-Integration, die das Fernsehprogramm aus einer **XMLTV-Quelle** lädt und mit einer eigenen Karte darstellt:
 
 - **Jetzt**: was gerade läuft, mit Fortschrittsbalken, Restzeit, Kurzbeschreibung und „Danach“
@@ -12,14 +16,24 @@ Eine Home-Assistant-Integration, die das Fernsehprogramm aus einer **XMLTV-Quell
 
 ## Installation
 
-### Über HACS (benutzerdefiniertes Repository)
-1. Dieses Verzeichnis in ein eigenes GitHub-Repository legen.
-2. HACS → ⋮ → *Benutzerdefinierte Repositories* → URL eintragen, Typ **Integration**.
-3. „TV-Programm“ installieren und Home Assistant neu starten.
+### Über HACS (empfohlen)
+
+[![In HACS öffnen](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Lars-IdeenWelt&repository=homeassistant-tv-programm&category=integration)
+
+Mit dem Button oben öffnet sich das Repository direkt in deinem HACS. Oder von Hand:
+
+1. In Home Assistant **HACS** öffnen → **⋮** (oben rechts) → **Benutzerdefinierte Repositories**
+2. Repository: `https://github.com/Lars-IdeenWelt/homeassistant-tv-programm`, Typ: **Integration** → **Hinzufügen**
+3. „TV-Programm“ suchen → **Herunterladen**
+4. Home Assistant neu starten
+
+Updates meldet HACS danach automatisch.
 
 ### Manuell
 1. Den Ordner `custom_components/tv_programm` nach `/config/custom_components/tv_programm` kopieren.
 2. Home Assistant neu starten.
+
+**Voraussetzung:** Home Assistant 2025.3 oder neuer. Das Integrations-Icon erscheint ab 2026.3.
 
 ## Einrichtung
 
@@ -104,3 +118,4 @@ Das Integrations-Icon liegt in `custom_components/tv_programm/brand/` und wird a
 - Die XMLTV-Datei wird alle 6 Stunden neu geladen; gespeichert werden 6 h Vergangenheit bis 48 h Zukunft.
 - Geparst wird speicherschonend per Streaming (`iterparse`) außerhalb der Event-Loop.
 - Tests: `pip install pytest-homeassistant-custom-component && pytest tests`
+- Bei jedem Push prüfen GitHub Actions die HACS-Vorgaben, Hassfest (die offizielle Home-Assistant-Prüfung) und die Tests.
