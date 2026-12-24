@@ -119,3 +119,6 @@ Das Integrations-Icon liegt in `custom_components/tv_programm/brand/` und wird a
 - Geparst wird speicherschonend per Streaming (`iterparse`) außerhalb der Event-Loop.
 - Tests: `pip install pytest-homeassistant-custom-component && pytest tests`
 - Bei jedem Push prüfen GitHub Actions die HACS-Vorgaben, Hassfest (die offizielle Home-Assistant-Prüfung) und die Tests.
+
+## Lizenz
+MIT, siehe [LICENSE](LICENSE).
